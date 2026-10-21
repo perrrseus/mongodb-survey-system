@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}我的问卷{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="row"><h1>我的问卷</h1><button onclick="logout()">退出登录</button></div>
+  <form id="create-form" class="inline-form">
+    <input id="title" required placeholder="新问卷标题"><button>创建</button>
+  </form>
+  <div id="surveys"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+async function load() {
+  try {
+    const rows = await api('/api/surveys');
+    surveys.innerHTML = rows.length ? rows.map(s => `<article class="survey"><div><strong>${escapeHtml(s.title || '未命名问卷')}</strong><span class="badge">${s.status}</span><p>${escapeHtml(s.description || '')}</p></div><div class="actions"><a class="button" href="/surveys/${s._id}/edit">编辑/查看</a>${s.status === 'published' ? `<a class="button secondary" href="/survey/${s.public_id}">填写链接</a>` : ''}<a class="button secondary" href="/surveys/${s._id}/statistics">统计</a></div></article>`).join('') : '<p class="hint">暂无问卷。</p>';
+  } catch (error) { showError(error); }
+}
+function escapeHtml(value) { const e=document.createElement('div'); e.textContent=value; return e.innerHTML; }
+document.getElementById('create-form').onsubmit = async event => { event.preventDefault(); try { const survey=await api('/api/surveys',{method:'POST',body:JSON.stringify({title:title.value})}); location.href=`/surveys/${survey._id}/edit`; } catch(e){showError(e);} };
+async function logout(){ await api('/api/auth/logout',{method:'POST',body:'{}'}); location.href='/auth'; }
+load();
+</script>
+{% endblock %}
+

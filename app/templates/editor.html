@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}问卷编辑器{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="row"><h1>问卷编辑器</h1><span id="status" class="badge"></span></div>
+  <div class="grid2">
+    <label>标题<input id="survey-title"></label>
+    <label>截止时间<input id="deadline" type="datetime-local"></label>
+  </div>
+  <label>描述<textarea id="description"></textarea></label>
+  <div class="checks"><label><input id="anonymous" type="checkbox"> 创建者查看统计时隐藏填写者身份</label><label><input id="multiple" type="checkbox"> 允许重复提交</label></div>
+  <div class="actions"><button id="save-info" onclick="saveInfo()">保存基本信息</button><button onclick="publishSurvey()">发布</button><button class="danger" onclick="closeSurvey()">关闭</button><a id="fill-link" class="button secondary" hidden>填写页面</a><a class="button secondary" href="statistics">统计</a></div>
+</section>
+<section class="card">
+  <h2>题目</h2>
+  <p class="hint">题目 JSON 直接对应 MongoDB 嵌入结构。新增时省略 question_id/option_id，后端会生成稳定 ID；编辑时可配置 validation 与 jump_rules。</p>
+  <div id="questions"></div>
+  <h3 id="form-title">添加题目</h3>
+  <label>题目配置 JSON<textarea id="question-json" class="code" rows="12">{
+  "type": "single_choice",
+  "title": "示例单选题",
+  "required": true,
+  "options": [{"label": "选项A"}, {"label": "选项B"}],
+  "jump_rules": []
+}</textarea></label>
+  <div class="actions"><button id="save-question" onclick="saveQuestion()">添加题目</button><button class="secondary" onclick="resetQuestionForm()">取消编辑</button></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+const surveyId='{{ survey_id }}'; let survey; let editingQid=null;
+const examples={single_choice:{type:'single_choice',title:'单选题',required:true,options:[{label:'选项A'},{label:'选项B'}],jump_rules:[]},multiple_choice:{type:'multiple_choice',title:'多选题',required:true,options:[{label:'选项A'},{label:'选项B'}],validation:{min_choices:1,max_choices:2},jump_rules:[]},text:{type:'text',title:'文本题',required:false,validation:{min_length:0,max_length:200}},number:{type:'number',title:'数字题',required:true,validation:{min:0,max:100,integer_only:true},jump_rules:[]}};
+async function load(){try{survey=await api(`/api/surveys/${surveyId}`); status.textContent=survey.status; document.getElementById('survey-title').value=survey.title; description.value=survey.description; anonymous.checked=survey.allow_anonymous; multiple.checked=survey.allow_multiple_submissions; deadline.value=survey.deadline ? survey.deadline.slice(0,16):''; document.querySelectorAll('input,textarea,button').forEach(el=>{if(survey.status!=='draft' && ![''].includes(el.id)) el.disabled=true;}); if(survey.status==='published'){fillLink.hidden=false; fillLink.href=`/survey/${survey.public_id}`;} renderQuestions();}catch(e){showError(e)}}
+function renderQuestions(){questions.innerHTML=survey.questions.length?survey.questions.map((q,i)=>`<article class="question"><div><strong>${i+1}. ${escapeHtml(q.title)}</strong><span class="badge">${q.type}</span><small>${q.question_id}</small></div><div class="actions"><button onclick="move(${i},-1)" ${i===0?'disabled':''}>↑</button><button onclick="move(${i},1)" ${i===survey.questions.length-1?'disabled':''}>↓</button><button onclick="editQuestion('${q.question_id}')">编辑</button><button class="danger" onclick="removeQuestion('${q.question_id}')">删除</button></div></article>`).join(''):'<p class="hint">尚未添加题目。</p>';}
+function escapeHtml(v){const e=document.createElement('div');e.textContent=v;return e.innerHTML;}
+async function saveInfo(){try{survey=await api(`/api/surveys/${surveyId}`,{method:'PUT',body:JSON.stringify({title:document.getElementById('survey-title').value,description:description.value,deadline:deadline.value||null,allow_anonymous:anonymous.checked,allow_multiple_submissions:multiple.checked})});alert('已保存');}catch(e){showError(e)}}
+async function saveQuestion(){try{const data=JSON.parse(questionJson.value); const url=editingQid?`/api/surveys/${surveyId}/questions/${editingQid}`:`/api/surveys/${surveyId}/questions`; await api(url,{method:editingQid?'PUT':'POST',body:JSON.stringify(data)}); resetQuestionForm(); await load();}catch(e){showError(e)}}
+function editQuestion(qid){const q=survey.questions.find(x=>x.question_id===qid);editingQid=qid;formTitle.textContent='编辑题目';document.getElementById('save-question').textContent='保存题目';questionJson.value=JSON.stringify(q,null,2);}
+function resetQuestionForm(){editingQid=null;formTitle.textContent='添加题目';document.getElementById('save-question').textContent='添加题目';questionJson.value=JSON.stringify(examples.single_choice,null,2);}
+async function removeQuestion(qid){if(!confirm('确认删除该题目？'))return;try{await api(`/api/surveys/${surveyId}/questions/${qid}`,{method:'DELETE'});await load();}catch(e){showError(e)}}
+async function move(index,delta){const ids=survey.questions.map(q=>q.question_id);[ids[index],ids[index+delta]]=[ids[index+delta],ids[index]];try{await api(`/api/surveys/${surveyId}/questions/order`,{method:'PUT',body:JSON.stringify({question_ids:ids})});await load();}catch(e){showError(e)}}
+async function publishSurvey(){try{await api(`/api/surveys/${surveyId}/publish`,{method:'POST',body:'{}'});location.reload();}catch(e){showError(e)}}
+async function closeSurvey(){try{await api(`/api/surveys/${surveyId}/close`,{method:'POST',body:'{}'});location.reload();}catch(e){showError(e)}}
+load();
+</script>
+{% endblock %}
+
